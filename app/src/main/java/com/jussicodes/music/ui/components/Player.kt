@@ -24,13 +24,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Card
@@ -42,7 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -91,6 +93,8 @@ import com.jussicodes.music.ui.icons.Artist
 import com.jussicodes.music.ui.icons.ChevronDown
 import com.jussicodes.music.ui.icons.Favorite
 import com.jussicodes.music.ui.icons.FavoriteFill
+import com.jussicodes.music.ui.icons.ModeComment
+import com.jussicodes.music.ui.theme.LocalAppDarkTheme
 import com.jussicodes.music.ui.navigation.AlbumNav
 import com.jussicodes.music.ui.navigation.ArtistNav
 import com.jussicodes.music.ui.navigation.UserNav
@@ -157,6 +161,8 @@ fun Player(
     selectedPlayerLabelOption: Int = 0,
     onPlayerLabelOptionSelected: (Int) -> Unit = {},
     metadataClickEnabled: Boolean = true,
+    /** 由 PlayerTransform 统一解析好的封面（含离线兜底），避免背景与中间大图各算一次重 IO。 */
+    resolvedArtwork: Any? = null,
     // 跳到 音乐人/专辑 页后的收尾动作；null 时回退到 onBackPressed()。
     // 小播放器路径默认收起全屏；私人 FM 传空实现，FM 页留在返回栈里，back 可回到 FM。
     onAfterNavigate: (() -> Unit)? = null,
@@ -463,10 +469,11 @@ fun Player(
         }
     }
 
-    Surface(
+    // 不能用带实色的 Surface 包住整个播放页：它会把 PlayerTransform 里
+    // ArtworkGlassBackdrop 铺的模糊封面底板整层盖掉，界面就只剩纯色。
+    Box(
         modifier = modifier
             .fillMaxSize(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Box(
             modifier = Modifier
@@ -614,15 +621,33 @@ fun Player(
             // 封面边长：优先按宽度取正方形（左右各留 24dp 内边距），但高度必须
             // 先扣掉封面以下所有内容的预留。平板竖屏/分屏窗口宽度大而高度紧，
             // 宽度正方形会把歌名、进度条、播放按钮整段顶出视口（Issue #3）。
+            // 音质条与封面同属一个容器：条在封面上方居中，且从封面边长里扣掉
+            // 自身高度，避免小屏上把下面的歌名/进度条顶出视口。
+            val audioFormatInfo = remember(playerState?.tracks) {
+                resolveAudioFormatInfo(playerState?.tracks)
+            }
+            // 音质条恒定占位 28dp（含信息缺失时的「未知」），切歌瞬间不会因
+            // 隐藏/显示造成封面尺寸和整页布局上下跳动。
             val coverSide = minOf(
                 currentContentWidthDp().dp - 48.dp,
-                currentContentHeightDp().dp - PlayerCoverReservedHeight,
+                currentContentHeightDp().dp - PlayerCoverReservedHeight - 28.dp,
             ).coerceAtLeast(120.dp)
 
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
+                    .width(coverSide)
+                    .height(coverSide + 28.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+            AudioFormatInfoStrip(
+                info = audioFormatInfo,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .size(coverSide)
                     .then(coverGestures.coverGraphics())
                     .clip(SharedArtworkShape)
@@ -655,8 +680,14 @@ fun Player(
                 val currentMediaIdLong = remember(currentSong?.id, mediaId) {
                     currentSong?.id ?: mediaId?.toLongOrNull()
                 }
-                val effectiveArtwork = remember(currentMediaIdLong, mediaMetadata.artworkUri) {
-                    if (currentMediaIdLong != null) {
+                val effectiveArtwork = remember(
+                    currentMediaIdLong,
+                    mediaMetadata.artworkUri,
+                    resolvedArtwork,
+                ) {
+                    // 外层（PlayerTransform）已解析过同一首歌的封面时直接复用，
+                    // 避免 getOfflineCover 的 MediaMetadataRetriever 重 IO 被执行两遍。
+                    resolvedArtwork ?: if (currentMediaIdLong != null) {
                         com.jussicodes.music.data.offline.OfflineMusicMetadataManager.getOfflineCover(
                             context,
                             currentMediaIdLong,
@@ -674,6 +705,7 @@ fun Player(
                         .clip(SharedArtworkShape)
                         .fillMaxSize()
                 )
+            }
             }
 
             Column(
@@ -925,7 +957,10 @@ fun Player(
                             onTogglePlay = {
                                 if (!isPlaying) mediaController?.play() else mediaController?.pause()
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            // 整体上移，缩短与时间文字的间距；底部工具栏位置不变。
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = (-48).dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         )
 
@@ -941,6 +976,50 @@ fun Player(
                                     onContainerClick()
                                 }
                         )
+
+                        // 底部工具栏：播放列表 + 评论，沿用 Retro 把入口收到屏幕
+                        // 底缘的做法；深色主题下图标用白色，与底部控件一致。
+                        val toolbarTint = if (LocalAppDarkTheme.current) {
+                            Color.White
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                        // 左右各占半屏：图标贴各自外侧，整半区都可点。
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .padding(start = 12.dp)
+                                    .clickable(onClick = onContainerClick),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QueueMusic,
+                                    contentDescription = "播放列表",
+                                    tint = toolbarTint,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .padding(end = 12.dp)
+                                    .clickable(onClick = { expandComments() }),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Icon(
+                                    imageVector = ModeComment,
+                                    contentDescription = "评论",
+                                    tint = toolbarTint,
+                                )
+                            }
+                        }
                     }
                 }
             }   // ← Column 结束

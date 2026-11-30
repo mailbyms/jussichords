@@ -38,11 +38,13 @@ fun ArtworkGlassBackdrop(
     val isLightSurface = surface.luminance() > 0.5f
     val artworkBackdropAlpha = when (style) {
         ArtworkBackdropStyle.Compact -> if (isLightSurface) 0.50f else 0.34f
-        ArtworkBackdropStyle.FullScreen -> if (isLightSurface) 0.26f else 0.34f
+        // 全屏时让封面明显可见：原 0.26 再叠 0.78 罩层后实际只剩约 5% 封面，
+        // 肉眼就是一片纯色。提高图像占比、降低罩层，仍由渐变保证文字对比度。
+        ArtworkBackdropStyle.FullScreen -> if (isLightSurface) 0.62f else 0.55f
     }
     val glassOverlayAlpha = when (style) {
         ArtworkBackdropStyle.Compact -> if (isLightSurface) 0.58f else 0.78f
-        ArtworkBackdropStyle.FullScreen -> if (isLightSurface) 0.78f else 0.72f
+        ArtworkBackdropStyle.FullScreen -> if (isLightSurface) 0.38f else 0.45f
     }
     val colorTintAlpha = when (style) {
         ArtworkBackdropStyle.Compact -> if (isLightSurface) 0.08f else 0.06f
@@ -99,8 +101,8 @@ fun ArtworkGlassBackdrop(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0.00f to surface.copy(alpha = if (isLightSurface) 0.10f else 0.18f),
-                                0.42f to surface.copy(alpha = if (isLightSurface) 0.24f else 0.28f),
-                                1.00f to surface.copy(alpha = if (isLightSurface) 0.52f else 0.46f),
+                                0.42f to surface.copy(alpha = if (isLightSurface) 0.18f else 0.22f),
+                                1.00f to surface.copy(alpha = if (isLightSurface) 0.38f else 0.36f),
                             )
                         )
                     )

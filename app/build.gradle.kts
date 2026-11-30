@@ -1,3 +1,4 @@
+import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import com.android.build.gradle.tasks.PackageAndroidArtifact
 import java.util.Properties
 
@@ -22,6 +23,12 @@ fun localProperty(name: String): String? = localProperties.getProperty(name)
 
 fun releaseConfig(name: String): String? =
     System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProperty(name)?.takeIf { it.isNotBlank() }
+
+// APK 文件名里的应用名直接取自 app_name，避免改名后文件名与桌面名称不一致
+val appDisplayName = Regex("""<string name="app_name">([^<]+)</string>""")
+    .find(rootProject.file("app/src/main/res/values/strings.xml").readText())
+    ?.groupValues?.get(1)
+    ?: "app"
 
 android {
     namespace = "com.jussicodes.music"
@@ -97,6 +104,18 @@ android {
                 }
                 signingConfig = signingConfigs.getByName("canary")
             }
+        }
+    }
+
+    // 编译产物命名：<应用名>-v<版本名>-<版本号>-<构建类型>.apk
+    // canary 的 versionName 已带 CI 注入的 UTC 时间戳后缀，直接带上即可区分每次构建。
+    // 注意：CI 会在发布前把文件重命名回 jussichords-canary.apk / jussichords-<tag>.apk，
+    // 所以这里改名不影响 GitHub Release / Codemagic 的产物路径。
+    applicationVariants.configureEach {
+        val variant = this
+        outputs.configureEach {
+            (this as BaseVariantOutputImpl).outputFileName =
+                "${appDisplayName}-v${variant.versionName}-${variant.versionCode}-${variant.buildType.name}.apk"
         }
     }
 

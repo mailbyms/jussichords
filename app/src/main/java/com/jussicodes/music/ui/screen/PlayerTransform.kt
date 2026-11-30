@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -42,6 +41,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Constraints
@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.MediaMetadata
 import androidx.navigation.NavHostController
+import com.jussicodes.music.LocalPlayerState
 import com.jussicodes.music.animation.AlbumArtBoundsTransform
 import com.jussicodes.music.animation.MotionDuration
 import com.jussicodes.music.animation.MotionEasing
@@ -60,12 +61,15 @@ import com.jussicodes.music.animation.PanelBoundsPlaceHolder
 import com.jussicodes.music.animation.SharedArtwork
 import com.jussicodes.music.constants.FloatingBottomNavHorizontalPadding
 import com.jussicodes.music.constants.MiniPlayerHeight
+import com.jussicodes.music.data.offline.OfflineMusicMetadataManager
 import com.jussicodes.music.ui.components.ArtworkBackdropStyle
 import com.jussicodes.music.ui.components.ArtworkGlassBackdrop
 import com.jussicodes.music.ui.components.Lyric
 import com.jussicodes.music.ui.components.MiniPlayer
 import com.jussicodes.music.ui.components.Player
 import com.jussicodes.music.ui.components.PlayerQueue
+import com.rcmiku.ncmapi.model.Song
+import com.rcmiku.ncmapi.utils.json
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -104,6 +108,31 @@ fun PlayerTransform(
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val viewConfiguration = LocalViewConfiguration.current
+
+    // 背景底板与中间大图共用同一份封面解析结果：离线封面缓存 → 外部歌单封面 →
+    // 音频内嵌封面 → MediaMetadata.artworkUri。以前背景只吃 artworkUri，
+    // 某些来源（云盘 / FM / 旧队列恢复）就会出现「大图有封面、背景只剩底色」。
+    val context = LocalContext.current.applicationContext
+    val currentMediaItem = LocalPlayerState.current?.currentMediaItem
+    val artworkSongId = remember(currentMediaItem) {
+        val encodedSong = currentMediaItem?.mediaMetadata?.extras?.getString("song")
+        if (!encodedSong.isNullOrBlank()) {
+            runCatching { json.decodeFromString<Song>(encodedSong).id }.getOrNull()
+        } else {
+            null
+        } ?: currentMediaItem?.mediaId?.toLongOrNull()
+    }
+    val resolvedArtwork = remember(artworkSongId, mediaMetadata.artworkUri) {
+        if (artworkSongId != null) {
+            OfflineMusicMetadataManager.getOfflineCover(
+                context,
+                artworkSongId,
+                mediaMetadata.artworkUri?.toString()
+            )
+        } else {
+            mediaMetadata.artworkUri
+        }
+    }
 
     var isExpanded by remember { mutableStateOf(false) }
     var dragInProgress by remember { mutableStateOf(false) }
@@ -390,7 +419,7 @@ fun PlayerTransform(
             Box(modifier = Modifier.fillMaxSize()) {
                 // 磨砂玻璃底板
                 ArtworkGlassBackdrop(
-                    artwork = mediaMetadata.artworkUri,
+                    artwork = resolvedArtwork,
                     style = glassStyle,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -496,9 +525,9 @@ fun PlayerTransform(
                         SharedTransitionLayout {
                             AnimatedContent(
                                 targetState = fullPlayerSubView,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                                // 不能在这里铺实色背景：它会盖掉外层 ArtworkGlassBackdrop
+                                // 的模糊封面，播放页就只剩纯色。
+                                modifier = Modifier.fillMaxSize(),
                                 transitionSpec = {
                                     fadeIn(
                                         animationSpec = tween(
@@ -519,6 +548,7 @@ fun PlayerTransform(
                                         mediaMetadata = mediaMetadata,
                                         duration = duration,
                                         position = position,
+                                        resolvedArtwork = resolvedArtwork,
                                         backHandlerEnabled = false,
                                         onAfterNavigate = {
                                             isExpanded = false

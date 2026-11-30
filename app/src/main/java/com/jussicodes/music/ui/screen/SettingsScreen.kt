@@ -733,7 +733,7 @@ fun SettingsScreen(
         items = buildList {
             addAll(listOf(
             SettingItemData(
-                title = "jussichords",
+                title = stringResource(R.string.app_name),
                 subtitle = "简洁的第三方网易云音乐客户端",
                 imageVector = MusicNote,
                 trailingContent = {

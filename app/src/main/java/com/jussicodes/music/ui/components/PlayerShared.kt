@@ -21,6 +21,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -53,10 +55,14 @@ import com.jussicodes.music.ui.icons.RepeatOne
 import com.jussicodes.music.ui.icons.Shuffle
 import com.jussicodes.music.ui.icons.SkipNextFill
 import com.jussicodes.music.ui.icons.SkipPreviousFill
+import com.jussicodes.music.ui.theme.LocalAppDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+/** RetroMusicPlayer 深色主题的主色（darkColorPrimary / darkColorSurface）。 */
+private val RetroDarkControlIcon = Color(0xFF202124)
 
 /**
  * 播放控制三键（上一首 / 播放暂停 / 下一首）。
@@ -78,6 +84,17 @@ fun PlayerControlButtons(
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(spacing),
 ) {
     val haptics = LocalHapticFeedback.current
+    // 深色模式采用 RetroMusicPlayer 模糊播放页的控件配色：
+    // 播放键白底深图标，上一首/下一首无实底、白图标。
+    val retroDark = LocalAppDarkTheme.current
+    val sideColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = if (retroDark) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = if (retroDark) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+    )
+    val playColors = IconButtonDefaults.filledIconButtonColors(
+        containerColor = if (retroDark) Color.White else MaterialTheme.colorScheme.primary,
+        contentColor = if (retroDark) RetroDarkControlIcon else MaterialTheme.colorScheme.onPrimary,
+    )
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -88,7 +105,8 @@ fun PlayerControlButtons(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onPrevious()
             },
-            modifier = Modifier.size(sideButtonSize)
+            modifier = Modifier.size(sideButtonSize),
+            colors = sideColors,
         ) {
             Icon(SkipPreviousFill, contentDescription = null)
         }
@@ -97,7 +115,8 @@ fun PlayerControlButtons(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onTogglePlay()
             },
-            modifier = Modifier.size(playButtonSize)
+            modifier = Modifier.size(playButtonSize),
+            colors = playColors,
         ) {
             Icon(
                 imageVector = if (isPlaying) PauseFill else Icons.Filled.PlayArrow,
@@ -110,7 +129,8 @@ fun PlayerControlButtons(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onNext()
             },
-            modifier = Modifier.size(sideButtonSize)
+            modifier = Modifier.size(sideButtonSize),
+            colors = sideColors,
         ) {
             Icon(SkipNextFill, contentDescription = null)
         }
@@ -132,20 +152,31 @@ fun PlayerProgressSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     isLoading: Boolean = false,
 ) {
+    // RetroMusicPlayer 深色播放页的未播放轨道是约 10% 白的半透明色，
+    // 保持半透明才能叠在模糊封面背景上不显脏。
+    val retroDarkTrack = LocalAppDarkTheme.current
+    // 自定义 track 需要显式传同一份 colors，否则 SliderDefaults.Track 会用默认色，
+    // 传给 Slider 的 colors 对轨道无效。
+    val sliderColors = SliderDefaults.colors(
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = if (retroDarkTrack) {
+            Color.White.copy(alpha = 0.10f)
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+        },
+        thumbColor = MaterialTheme.colorScheme.primary,
+    )
     Box(modifier = modifier.height(28.dp), contentAlignment = Alignment.Center) {
         Slider(
             value = value,
             valueRange = valueRange,
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
-            colors = SliderDefaults.colors(
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                thumbColor = MaterialTheme.colorScheme.primary,
-            ),
+            colors = sliderColors,
             track = { sliderState ->
                 SliderDefaults.Track(
                     sliderState = sliderState,
+                    colors = sliderColors,
                     modifier = Modifier.height(3.dp),
                     thumbTrackGapSize = 0.dp,
                     drawStopIndicator = null,
