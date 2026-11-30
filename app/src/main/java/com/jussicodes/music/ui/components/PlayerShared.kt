@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player as Media3Player
 import com.jussicodes.music.animation.MotionSpring
 import com.jussicodes.music.ui.icons.PauseFill
 import com.jussicodes.music.ui.icons.Repeat
@@ -82,6 +83,12 @@ fun PlayerControlButtons(
     sideButtonSize: Dp = 48.dp,
     spacing: Dp = 20.dp,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(spacing),
+    // RetroMusicPlayer 五键布局：循环在上一首左侧、随机在下一首右侧。
+    // 回调为 null 时不渲染该键，横屏播放器/私人 FM 沿用原来的三键。
+    repeatMode: Int = Media3Player.REPEAT_MODE_OFF,
+    shuffleModeEnabled: Boolean = false,
+    onToggleRepeat: (() -> Unit)? = null,
+    onToggleShuffle: (() -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     // 深色模式采用 RetroMusicPlayer 模糊播放页的控件配色：
@@ -95,11 +102,33 @@ fun PlayerControlButtons(
         containerColor = if (retroDark) Color.White else MaterialTheme.colorScheme.primary,
         contentColor = if (retroDark) RetroDarkControlIcon else MaterialTheme.colorScheme.onPrimary,
     )
+    // 循环/随机键：开启用亮色（Retro 白 / 浅色主题 primary），关闭用灰。
+    val modeActiveColor = if (retroDark) Color.White else MaterialTheme.colorScheme.primary
+    val modeInactiveColor = if (retroDark) {
+        Color(0xFF9E9E9E) // Retro md_grey_500
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = horizontalArrangement,
     ) {
+        if (onToggleRepeat != null) {
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggleRepeat()
+                },
+                modifier = Modifier.size(sideButtonSize),
+            ) {
+                Icon(
+                    imageVector = if (repeatMode == Media3Player.REPEAT_MODE_ONE) RepeatOne else Repeat,
+                    contentDescription = "循环播放",
+                    tint = if (repeatMode == Media3Player.REPEAT_MODE_OFF) modeInactiveColor else modeActiveColor,
+                )
+            }
+        }
         FilledTonalIconButton(
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -133,6 +162,21 @@ fun PlayerControlButtons(
             colors = sideColors,
         ) {
             Icon(SkipNextFill, contentDescription = null)
+        }
+        if (onToggleShuffle != null) {
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggleShuffle()
+                },
+                modifier = Modifier.size(sideButtonSize),
+            ) {
+                Icon(
+                    imageVector = Shuffle,
+                    contentDescription = "随机播放",
+                    tint = if (shuffleModeEnabled) modeActiveColor else modeInactiveColor,
+                )
+            }
         }
     }
 }

@@ -501,6 +501,8 @@ fun Player(
                 onBackPressed = onBackPressed,
                 onMoreClick = { openPlayerBottomSheet = true },
                 onCommentsClick = { expandComments() },
+                onQueueClick = onContainerClick,
+                resolvedArtwork = resolvedArtwork,
                 // 歌名 / 歌手跳转：与竖屏同一套逻辑（歌名进专辑、歌手进音乐人页）。
                 onTitleClick = {
                     if (fmDirectNav && currentSong?.al?.id != 0L) {
@@ -956,6 +958,25 @@ fun Player(
                             onNext = { mediaController?.seekToNext() },
                             onTogglePlay = {
                                 if (!isPlaying) mediaController?.play() else mediaController?.pause()
+                            },
+                            // Retro 五键布局：循环 / 上一首 / 播放 / 下一首 / 随机。
+                            // 循环键在 关 → 列表 → 单曲 之间循环；随机键独立开关。
+                            repeatMode = playerState?.repeatMode
+                                ?: androidx.media3.common.Player.REPEAT_MODE_OFF,
+                            shuffleModeEnabled = playerState?.shuffleModeEnabled == true,
+                            onToggleRepeat = {
+                                val next = when (playerState?.repeatMode) {
+                                    androidx.media3.common.Player.REPEAT_MODE_OFF ->
+                                        androidx.media3.common.Player.REPEAT_MODE_ALL
+                                    androidx.media3.common.Player.REPEAT_MODE_ALL ->
+                                        androidx.media3.common.Player.REPEAT_MODE_ONE
+                                    else -> androidx.media3.common.Player.REPEAT_MODE_OFF
+                                }
+                                mediaController?.repeatMode = next
+                            },
+                            onToggleShuffle = {
+                                mediaController?.shuffleModeEnabled =
+                                    !(playerState?.shuffleModeEnabled == true)
                             },
                             // 整体上移，缩短与时间文字的间距；底部工具栏位置不变。
                             modifier = Modifier

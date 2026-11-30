@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +71,7 @@ import com.jussicodes.music.ui.icons.ModeComment
 import com.jussicodes.music.ui.icons.MoreVert
 import com.jussicodes.music.ui.icons.Timelapse
 import com.jussicodes.music.ui.icons.Timer
+import com.jussicodes.music.ui.theme.LocalAppDarkTheme
 import com.jussicodes.music.utils.makeTimeString
 import com.jussicodes.music.utils.GreySongRegistry
 import kotlin.math.abs
@@ -114,6 +117,8 @@ fun PlayerLandscape(
     onMoreClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onCommentsClick: () -> Unit,
+    /** 底部工具栏「播放列表」入口：与竖屏 onContainerClick 同一动作。 */
+    onQueueClick: () -> Unit,
     onTitleClick: () -> Unit,
     onArtistClick: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -125,6 +130,8 @@ fun PlayerLandscape(
      */
     onSwipeDownDrag: (Float) -> Unit = {},
     onSwipeDownEnd: (velocityY: Float) -> Unit = {},
+    /** 由 PlayerTransform 统一解析的封面（含离线兜底），供封面图与音质条共用。 */
+    resolvedArtwork: Any? = null,
     modifier: Modifier = Modifier,
 ) {
     val playerState = LocalPlayerState.current
@@ -133,7 +140,11 @@ fun PlayerLandscape(
     val isPlaying = playerState?.isPlaying == true
     val shuffleOn = playerState?.shuffleModeEnabled == true
     val repeatMode = playerState?.repeatMode ?: androidx.media3.common.Player.REPEAT_MODE_OFF
-    val playbackMode = currentPlaybackMode(shuffleOn, repeatMode)
+
+    // 音质条常显：切歌瞬间 Media3 还没解析出 Format 时也显示「未知」，避免封面区抖动。
+    val audioFormatInfo = remember(playerState?.tracks) {
+        resolveAudioFormatInfo(playerState?.tracks)
+    }
 
     var sliderPosition by remember { mutableStateOf<Long?>(null) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
@@ -224,7 +235,39 @@ fun PlayerLandscape(
                 ) {
                     Icon2(ChevronDown, tint = MaterialTheme.colorScheme.primary, size = 22.dp)
                 }
-                Spacer(Modifier.weight(1f))
+                // 音质条按左右栏比例占位，大致与左栏封面居中对齐。
+                Box(
+                    modifier = Modifier
+                        .weight(LandscapeLeftWeight)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AudioFormatInfoStrip(
+                        info = audioFormatInfo,
+                        modifier = Modifier
+                            .background(
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(Modifier.weight(LandscapeRightWeight))
+                // 收藏与定时器移到顶栏：底部空间留给工具栏与五键控制。
+                IconClick(
+                    imageVector = if (liked) FavoriteFill else Favorite,
+                    tint = if (liked) MaterialTheme.colorScheme.primary else dimColor,
+                    size = 20.dp, touchSize = 36.dp,
+                    onClick = onToggleFavorite,
+                )
+                IconClick(
+                    imageVector = if (isSleepTimerSet) Timelapse else Timer,
+                    tint = if (isSleepTimerSet) MaterialTheme.colorScheme.primary else dimColor,
+                    size = 20.dp, touchSize = 36.dp,
+                    onClick = {
+                        if (isSleepTimerSet) showCancelTimer = true else showTimerPicker = true
+                    },
+                )
                 IconClick(MoreVert, tint = dimColor, size = 20.dp, touchSize = 36.dp, onClick = onMoreClick)
             }
 
@@ -289,8 +332,13 @@ fun PlayerLandscape(
                                 val currentMediaIdLong = remember(playerState?.currentMediaItem?.mediaId) {
                                     playerState?.currentMediaItem?.mediaId?.toLongOrNull()
                                 }
-                                val effectiveArtwork = remember(currentMediaIdLong, mediaMetadata.artworkUri) {
-                                    if (currentMediaIdLong != null) {
+                                val effectiveArtwork = remember(
+                                    currentMediaIdLong,
+                                    mediaMetadata.artworkUri,
+                                    resolvedArtwork,
+                                ) {
+                                    // 外层 PlayerTransform 已解析过同一首歌的封面时直接复用。
+                                    resolvedArtwork ?: if (currentMediaIdLong != null) {
                                         com.jussicodes.music.data.offline.OfflineMusicMetadataManager.getOfflineCover(
                                             context,
                                             currentMediaIdLong,
@@ -372,30 +420,7 @@ fun PlayerLandscape(
                             }
                         }
 
-                        // 2) 收藏 + 评论：放在进度条右端上方。
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            IconClick(
-                                imageVector = if (liked) FavoriteFill else Favorite,
-                                tint = if (liked) MaterialTheme.colorScheme.primary else dimColor,
-                                size = 20.dp, touchSize = 34.dp,
-                                onClick = onToggleFavorite,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            IconClick(
-                                imageVector = ModeComment,
-                                tint = dimColor,
-                                size = 20.dp, touchSize = 34.dp,
-                                onClick = onCommentsClick,
-                            )
-                        }
-
-                        // 3) 进度条：统一细样式（3dp 轨道 + 竖条滑块）。
+                        // 2) 进度条：统一细样式（3dp 轨道 + 竖条滑块）。
                         val isSongBuffering = playerState?.playbackState == androidx.media3.common.Player.STATE_BUFFERING
                         PlayerProgressSlider(
                             value = if (durationUsable) {
@@ -443,78 +468,36 @@ fun PlayerLandscape(
 
                         Spacer(Modifier.height(4.dp))
 
-                        // 4) 播放控制：播放模式（循环+随机合并）/ 切歌三键 / 定时播放。
-                        Row(
+                        // 3) 播放控制：循环 / 上一首 / 播放 / 下一首 / 随机。
+                        // 与竖屏同一套五键，定时器已移到顶栏腾出横向空间。
+                        PlayerControlButtons(
+                            isPlaying = isPlaying,
+                            onPrevious = { mediaController?.seekToPreviousMediaItem() },
+                            onNext = { mediaController?.seekToNextMediaItem() },
+                            onTogglePlay = {
+                                if (isPlaying) mediaController?.pause() else mediaController?.play()
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 左：播放模式（顺序 → 列表循环 → 单曲循环 → 随机）
-                            PlaybackModeButton(
-                                state = playbackMode,
-                                onClick = {
-                                    when (nextPlaybackMode(playbackMode)) {
-                                        PlaybackModeState.SEQUENTIAL -> {
-                                            mediaController?.shuffleModeEnabled = false
-                                            mediaController?.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
-                                        }
-                                        PlaybackModeState.REPEAT_ALL -> {
-                                            mediaController?.shuffleModeEnabled = false
-                                            mediaController?.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
-                                        }
-                                        PlaybackModeState.REPEAT_ONE -> {
-                                            mediaController?.shuffleModeEnabled = false
-                                            mediaController?.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
-                                        }
-                                        PlaybackModeState.SHUFFLE -> {
-                                            mediaController?.shuffleModeEnabled = true
-                                            mediaController?.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
-                                        }
-                                    }
-                                },
-                            )
-
-                            // 中：切歌 + 播放/暂停（复用竖屏按钮样式）
-                            PlayerControlButtons(
-                                isPlaying = isPlaying,
-                                onPrevious = { mediaController?.seekToPreviousMediaItem() },
-                                onNext = { mediaController?.seekToNextMediaItem() },
-                                onTogglePlay = {
-                                    if (isPlaying) mediaController?.pause() else mediaController?.play()
-                                },
-                                playButtonSize = 60.dp,
-                                sideButtonSize = 44.dp,
-                                spacing = 12.dp,
-                            )
-
-                            // 右：定时播放（占用原循环按钮的位置）
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) {
-                                        if (isSleepTimerSet) {
-                                            showCancelTimer = true
-                                        } else {
-                                            showTimerPicker = true
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon2(
-                                    imageVector = if (isSleepTimerSet) Timelapse else Timer,
-                                    tint = if (isSleepTimerSet) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        dimColor
-                                    },
-                                    size = 22.dp,
-                                )
-                            }
-                        }
+                            playButtonSize = 60.dp,
+                            sideButtonSize = 44.dp,
+                            spacing = 6.dp,
+                            horizontalArrangement = Arrangement.Center,
+                            repeatMode = repeatMode,
+                            shuffleModeEnabled = shuffleOn,
+                            onToggleRepeat = {
+                                val next = when (repeatMode) {
+                                    androidx.media3.common.Player.REPEAT_MODE_OFF ->
+                                        androidx.media3.common.Player.REPEAT_MODE_ALL
+                                    androidx.media3.common.Player.REPEAT_MODE_ALL ->
+                                        androidx.media3.common.Player.REPEAT_MODE_ONE
+                                    else -> androidx.media3.common.Player.REPEAT_MODE_OFF
+                                }
+                                mediaController?.repeatMode = next
+                            },
+                            onToggleShuffle = {
+                                mediaController?.shuffleModeEnabled = !shuffleOn
+                            },
+                        )
                     }
                 }
 
@@ -561,6 +544,48 @@ fun PlayerLandscape(
                                     listOf(Color.Transparent, panelColor)
                                 )
                             )
+                    )
+                }
+            }
+
+            // 底部工具栏：播放列表 / 评论，左右半屏都可触发（与竖屏一致）。
+            val toolbarTint = if (LocalAppDarkTheme.current) {
+                Color.White
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .padding(start = 20.dp)
+                        .clickable(onClick = onQueueClick),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.QueueMusic,
+                        contentDescription = "播放列表",
+                        tint = toolbarTint,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .padding(end = 20.dp)
+                        .clickable(onClick = onCommentsClick),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(
+                        imageVector = ModeComment,
+                        contentDescription = "评论",
+                        tint = toolbarTint,
                     )
                 }
             }
