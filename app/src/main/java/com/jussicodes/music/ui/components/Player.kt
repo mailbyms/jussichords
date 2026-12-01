@@ -620,7 +620,7 @@ fun Player(
                 }
             }
 
-            // 封面边长：优先按宽度取正方形（左右各留 24dp 内边距），但高度必须
+            // 封面边长：优先按宽度取正方形（左右各留 12dp 内边距），但高度必须
             // 先扣掉封面以下所有内容的预留。平板竖屏/分屏窗口宽度大而高度紧，
             // 宽度正方形会把歌名、进度条、播放按钮整段顶出视口（Issue #3）。
             // 音质条与封面同属一个容器：条在封面上方居中，且从封面边长里扣掉
@@ -631,7 +631,7 @@ fun Player(
             // 音质条恒定占位 28dp（含信息缺失时的「未知」），切歌瞬间不会因
             // 隐藏/显示造成封面尺寸和整页布局上下跳动。
             val coverSide = minOf(
-                currentContentWidthDp().dp - 48.dp,
+                currentContentWidthDp().dp - 24.dp,
                 currentContentHeightDp().dp - PlayerCoverReservedHeight - 28.dp,
             ).coerceAtLeast(120.dp)
 
@@ -720,7 +720,7 @@ fun Player(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = 12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -887,7 +887,7 @@ fun Player(
 
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 24.dp)
+                        .padding(horizontal = 12.dp)
                         .fillMaxWidth()
                         .weight(1f)
                         .pointerInput(
