@@ -3,7 +3,6 @@ package com.jussicodes.music
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewTreeObserver
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,14 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withResumed
 import androidx.media3.common.util.UnstableApi
-import com.jussicodes.music.constants.ignoredUpdateVersionKey
-import com.jussicodes.music.constants.githubDownloadSourceKey
 import com.jussicodes.music.constants.uiScaleKey
 import com.jussicodes.music.constants.fontScaleKey
 import com.jussicodes.music.data.MsgSessionCache
@@ -40,36 +36,19 @@ import com.jussicodes.music.playback.PlayerController
 import com.jussicodes.music.playback.PlayerState
 import com.jussicodes.music.playback.state
 import com.jussicodes.music.ui.components.LandscapeStatusBarImmersive
-import com.jussicodes.music.ui.components.UpdateDialog
-import com.jussicodes.music.ui.components.formatFileSize
 import com.jussicodes.music.ui.screen.MainScreen
 import com.jussicodes.music.ui.theme.JetMeloTheme
 import com.jussicodes.music.ui.theme.LocalAppDarkTheme
-import com.jussicodes.music.utils.AppUpdateManager
-import com.jussicodes.music.utils.AppLaunchFlags
-import com.jussicodes.music.utils.UpdateCheckCoordinator
-import com.jussicodes.music.utils.UpdateDownloadPhase
-import com.jussicodes.music.utils.UpdateDownloadService
-import com.jussicodes.music.utils.UpdateDownloadStateStore
-import com.jussicodes.music.utils.UpdateInfo
-import com.jussicodes.music.utils.downloadSources
-import com.jussicodes.music.utils.normalizedSourceId
-import com.jussicodes.music.utils.dataStore
 import com.jussicodes.music.utils.rememberPreference
 import com.jussicodes.music.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import java.io.File
 
 @UnstableApi
 @AndroidEntryPoint
@@ -100,18 +79,10 @@ class MainActivity : ComponentActivity() {
             lifecycle.withResumed { requestNotificationPermission() }
         }
         setContent {
-            var pendingUpdateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-            var isDownloadingUpdate by remember { mutableStateOf(false) }
-            var downloadProgress by remember { mutableStateOf<Float?>(0f) }
-            var downloadProgressText by remember { mutableStateOf<String?>(null) }
             var uiScale by rememberPreference(uiScaleKey, com.jussicodes.music.ui.components.ScaledDialogDensity.scale)
             var liveUiScale by remember { mutableFloatStateOf(com.jussicodes.music.ui.components.ScaledDialogDensity.scale) }
             var fontScale by rememberPreference(fontScaleKey, com.jussicodes.music.ui.components.ScaledDialogDensity.fontScale)
             var liveFontScale by remember { mutableFloatStateOf(com.jussicodes.music.ui.components.ScaledDialogDensity.fontScale) }
-            var githubDownloadSource by rememberPreference(
-                githubDownloadSourceKey,
-                downloadSources.first().id
-            )
 
             LaunchedEffect(uiScale, fontScale) {
                 liveUiScale = uiScale
@@ -123,97 +94,13 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                // 启动任务共用一个顺序入口，避免更新检查与私信预热同时唤醒。
                 firstDraw.await()
                 // 首帧已绘制完成，立即连接播放服务，不再额外等 1 秒（小播放器要尽早出现）。
                 playerController.init(applicationContext)
-                delay(1000)
 
-                val ignoredVersion = withContext(Dispatchers.IO) {
-                    dataStore.data.first()[ignoredUpdateVersionKey].orEmpty()
-                }
-                // 每次打开都检查更新；保留覆盖安装后首次启动的跳过规则。
-                if (!AppLaunchFlags.justUpdated) {
-                    UpdateCheckCoordinator.cachedUpdate(applicationContext)?.let { info ->
-                        if (info.versionName != ignoredVersion) {
-                            pendingUpdateInfo = info
-                        }
-                    }
-                    val outcome = UpdateCheckCoordinator.check(applicationContext, force = true)
-                    val updateInfo = outcome.updateInfo
-                    if (updateInfo != null && updateInfo.versionName != ignoredVersion) {
-                        pendingUpdateInfo = updateInfo
-                    }
-                }
-
-                // 更新检查完成后再预热；退到后台取消，回到前台时允许重试。
+                // 私信会话预热；退到后台取消，回到前台时允许重试。
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     MsgSessionCache.ensureLoaded(this)?.join()
-                }
-            }
-
-            LaunchedEffect(Unit) {
-                UpdateDownloadStateStore.state.collectLatest { snapshot ->
-                    val pendingVersion = pendingUpdateInfo?.versionName ?: return@collectLatest
-                    val snapshotVersion = snapshot.updateInfo?.versionName
-                    if (snapshotVersion != null && pendingVersion != snapshotVersion) {
-                        return@collectLatest
-                    }
-                    when (snapshot.phase) {
-                        UpdateDownloadPhase.IDLE -> Unit
-                        UpdateDownloadPhase.DOWNLOADING -> {
-                            isDownloadingUpdate = true
-                            // 拿不到 apkSize（totalBytes=0）时给不确定进度条（progress=null）
-                            downloadProgress =
-                                if (snapshot.totalBytes > 0L) {
-                                    snapshot.downloadedBytes.toFloat() / snapshot.totalBytes
-                                } else {
-                                    null
-                                }
-                            downloadProgressText =
-                                if (snapshot.totalBytes > 0L) {
-                                    "${formatFileSize(snapshot.downloadedBytes)} / ${formatFileSize(snapshot.totalBytes)}"
-                                } else {
-                                    "已下载 ${formatFileSize(snapshot.downloadedBytes)}"
-                                }
-                        }
-                        UpdateDownloadPhase.COMPLETED -> {
-                            isDownloadingUpdate = false
-                            downloadProgress = 1f
-                            downloadProgressText = "下载完成，正在打开安装器"
-                            snapshot.apkPath?.let { apkPath ->
-                                // 同一份下载只允许拉起一次安装器：
-                                // 主界面和设置页都 collect 这个 store，否则会弹两个安装窗口。
-                                if (UpdateDownloadStateStore.claimInstallLaunch()) {
-                                    AppUpdateManager.installApk(applicationContext, File(apkPath))
-                                        .onFailure { throwable ->
-                                            Toast.makeText(
-                                                applicationContext,
-                                                throwable.message ?: "无法打开安装器",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-                                }
-                            }
-                            pendingUpdateInfo = null
-                        }
-                        UpdateDownloadPhase.FAILED -> {
-                            isDownloadingUpdate = false
-                            downloadProgress = 0f
-                            downloadProgressText = snapshot.message ?: "下载失败"
-                            Toast.makeText(
-                                applicationContext,
-                                snapshot.message ?: "下载失败",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        UpdateDownloadPhase.CANCELLED -> {
-                            // 用户主动取消：回到可重新下载状态，保留已下载的提示信息。
-                            isDownloadingUpdate = false
-                            downloadProgress = 0f
-                            downloadProgressText = "下载已取消"
-                        }
-                    }
                 }
             }
 
@@ -269,45 +156,6 @@ class MainActivity : ComponentActivity() {
                         // 放在 composition 顶层，任何页面转到横屏都生效。
                         LandscapeStatusBarImmersive()
                         MainScreen()
-                    pendingUpdateInfo?.let { updateInfo ->
-                        UpdateDialog(
-                            updateInfo = updateInfo,
-                            isDownloading = isDownloadingUpdate,
-                            downloadProgress = if (isDownloadingUpdate) downloadProgress else null,
-                            progressText = downloadProgressText,
-                            selectedSourceId = normalizedSourceId(githubDownloadSource),
-                            onSourceSelected = { githubDownloadSource = it },
-                            onDismiss = { pendingUpdateInfo = null },
-                            onIgnoreVersion = {
-                                pendingUpdateInfo = null
-                                isDownloadingUpdate = false
-                                downloadProgress = 0f
-                                downloadProgressText = null
-                                lifecycleScope.launch {
-                                    dataStore.edit { prefs ->
-                                        prefs[ignoredUpdateVersionKey] = updateInfo.versionName
-                                    }
-                                }
-                            },
-                            onDownload = {
-                                if (isDownloadingUpdate) return@UpdateDialog
-                                isDownloadingUpdate = true
-                                downloadProgress = 0f
-                                downloadProgressText = "准备开始下载更新"
-                                UpdateDownloadService.start(
-                                    applicationContext,
-                                    updateInfo,
-                                    normalizedSourceId(githubDownloadSource)
-                                )
-                            },
-                            onCancelDownload = {
-                                UpdateDownloadService.cancelDownload()
-                                isDownloadingUpdate = false
-                                downloadProgress = 0f
-                                downloadProgressText = "下载已取消"
-                            }
-                        )
-                    }
                 }
                 }
             }

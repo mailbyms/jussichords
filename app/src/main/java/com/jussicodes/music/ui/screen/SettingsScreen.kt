@@ -27,14 +27,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.Tune
-import android.content.Intent
 import androidx.documentfile.provider.DocumentFile
 import com.jussicodes.music.constants.downloadCoverKey
 import com.jussicodes.music.constants.downloadCustomDirNameKey
@@ -69,7 +67,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,9 +103,7 @@ import com.jussicodes.music.constants.cacheAutoCleanThresholdKey
 import com.jussicodes.music.constants.desktopLyricEnabledKey
 import com.jussicodes.music.constants.desktopLyricFontSizeKey
 import com.jussicodes.music.constants.desktopLyricLockedKey
-import com.jussicodes.music.constants.ignoredUpdateVersionKey
 import com.jussicodes.music.constants.audioSourceKey
-import com.jussicodes.music.constants.githubDownloadSourceKey
 import com.jussicodes.music.constants.resolveAllSongsKey
 import com.jussicodes.music.constants.ncmCookieKey
 import com.jussicodes.music.constants.pinnedAlbumsHiddenKey
@@ -117,7 +112,6 @@ import com.jussicodes.music.constants.themePrimaryColorKey
 import com.jussicodes.music.constants.themeSecondaryColorKey
 import com.jussicodes.music.constants.homeBgImageKey
 import com.jussicodes.music.constants.unblockSourceKey
-import com.jussicodes.music.constants.updateLastErrorKey
 import com.jussicodes.music.lyric.DesktopLyricManager
 import com.jussicodes.music.lyric.DesktopLyricDefaultFontSizeSp
 import com.jussicodes.music.ui.components.ScaledDialogContent
@@ -126,14 +120,12 @@ import com.jussicodes.music.ui.components.Dialog
 import com.jussicodes.music.ui.components.ResponsiveAlertDialog
 import com.jussicodes.music.ui.components.SongQualityDialog
 import com.jussicodes.music.ui.components.UnblockSourceDialog
-import com.jussicodes.music.ui.components.UpdateDialog
 import com.jussicodes.music.ui.components.unblockSourceOptions
 import com.jussicodes.music.ui.icons.Album
 import com.jussicodes.music.ui.icons.AudioLines
 import com.jussicodes.music.ui.icons.DesktopLyrics
 import androidx.compose.material.icons.outlined.Dns
 import com.jussicodes.music.ui.icons.Gesture
-import com.jussicodes.music.ui.icons.Github
 import com.jussicodes.music.ui.icons.ChevronDown
 import com.jussicodes.music.ui.icons.Plus
 import com.jussicodes.music.ui.icons.MusicNote
@@ -148,17 +140,9 @@ import com.jussicodes.music.utils.CacheManager
 import com.jussicodes.music.utils.SettingsAppearanceBus
 import com.jussicodes.music.utils.NcmCookieNormalizer
 import com.jussicodes.music.utils.ApiServerStatus
-import com.jussicodes.music.utils.UpdateCheckCoordinator
-import com.jussicodes.music.utils.UpdateDownloadPhase
-import com.jussicodes.music.utils.UpdateDownloadService
-import com.jussicodes.music.utils.UpdateDownloadStateStore
-import com.jussicodes.music.utils.UpdateInfo
 import com.jussicodes.music.utils.apiServers
-import com.jussicodes.music.utils.downloadSources
-import com.jussicodes.music.utils.normalizedSourceId
 import com.jussicodes.music.utils.rememberEnumPreference
 import com.jussicodes.music.utils.rememberPreference
-import com.jussicodes.music.widget.WidgetDiagDialog
 import com.rcmiku.ncmapi.api.account.AccountApi
 import com.rcmiku.ncmapi.api.AudioSources
 import com.rcmiku.ncmapi.api.player.PlayerApi
@@ -173,7 +157,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.serialization.decodeFromString
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -235,16 +218,8 @@ fun SettingsScreen(
     } else {
         "当前正在使用 $inUseLabel"
     }
-    var ignoredUpdateVersion by rememberPreference(ignoredUpdateVersionKey, "")
-    // 检查更新的可见状态：只留失败原因（失败不再静默）。
-    var updateLastError by rememberPreference(updateLastErrorKey, "")
     var showGestureTutorialDialog by rememberSaveable { mutableStateOf(false) }
-    var showWidgetDiagDialog by rememberSaveable { mutableStateOf(false) }
     val uiScaleController = LocalUiScaleController.current
-    var githubDownloadSource by rememberPreference(
-        githubDownloadSourceKey,
-        downloadSources.first().id
-    )
     // 主页背景编辑"放弃"后回来：自动进入外观页（一次性消费，手动进设置页不会重复导航）。
     LaunchedEffect(Unit) {
         SettingsAppearanceBus.requested.collectLatest { open ->
@@ -306,7 +281,6 @@ fun SettingsScreen(
         }
     }
     var showCookieDialog by remember { mutableStateOf(false) }
-    var showGithubSourceDialog by remember { mutableStateOf(false) }
     var showApiServerDialog by remember { mutableStateOf(false) }
     var apiServerStatuses by remember { mutableStateOf<List<ApiServerStatus>>(emptyList()) }
     var apiServerListJson by rememberPreference(
@@ -317,11 +291,6 @@ fun SettingsScreen(
         runCatching { json.decodeFromString<List<String>>(apiServerListJson) }
             .getOrElse { apiServers.toList() }
     }
-    var updating by remember { mutableStateOf(false) }
-    var pendingUpdateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-    var downloadingUpdate by remember { mutableStateOf(false) }
-    var updateDownloadProgress by remember { mutableFloatStateOf(0f) }
-    var updateDownloadText by remember { mutableStateOf<String?>(null) }
     var logout by rememberSaveable { mutableStateOf(false) }
     var showAccountSheet by rememberSaveable { mutableStateOf(false) }
     var accountToRemove by remember { mutableStateOf<SavedAccount?>(null) }
@@ -371,65 +340,6 @@ fun SettingsScreen(
                 throw error
             } catch (_: Exception) {
                 Toast.makeText(context, "账号保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        UpdateDownloadStateStore.state.collectLatest { snapshot ->
-            val pendingVersion = pendingUpdateInfo?.versionName ?: return@collectLatest
-            val snapshotVersion = snapshot.updateInfo?.versionName
-            if (snapshotVersion != null && pendingVersion != snapshotVersion) {
-                return@collectLatest
-            }
-            when (snapshot.phase) {
-                UpdateDownloadPhase.IDLE -> Unit
-                UpdateDownloadPhase.DOWNLOADING -> {
-                    downloadingUpdate = true
-                    updateDownloadProgress =
-                        if (snapshot.totalBytes > 0L) {
-                            snapshot.downloadedBytes.toFloat() / snapshot.totalBytes
-                        } else {
-                            0f
-                        }
-                    updateDownloadText =
-                        "${com.jussicodes.music.ui.components.formatFileSize(snapshot.downloadedBytes)} / ${com.jussicodes.music.ui.components.formatFileSize(snapshot.totalBytes)}"
-                }
-                UpdateDownloadPhase.COMPLETED -> {
-                    downloadingUpdate = false
-                    updateDownloadProgress = 1f
-                    updateDownloadText = "下载完成，正在打开安装器"
-                    snapshot.apkPath?.let { apkPath ->
-                        // 同一份下载只允许拉起一次安装器（主界面也 collect 同一个 store）。
-                        if (UpdateDownloadStateStore.claimInstallLaunch()) {
-                            AppUpdateManager.installApk(context, File(apkPath))
-                                .onFailure { throwable ->
-                                    Toast.makeText(
-                                        context,
-                                        throwable.message ?: "无法打开安装器",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                        }
-                    }
-                    pendingUpdateInfo = null
-                }
-                UpdateDownloadPhase.FAILED -> {
-                    downloadingUpdate = false
-                    updateDownloadProgress = 0f
-                    updateDownloadText = snapshot.message ?: "下载失败"
-                    Toast.makeText(
-                        context,
-                        snapshot.message ?: "下载失败",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                UpdateDownloadPhase.CANCELLED -> {
-                    // 用户主动取消：回到可重新下载状态。
-                    downloadingUpdate = false
-                    updateDownloadProgress = 0f
-                    updateDownloadText = "下载已取消"
-                }
             }
         }
     }
@@ -728,82 +638,7 @@ fun SettingsScreen(
         )
     )
 
-    val aboutGroup = SettingGroupData(
-        name = "关于",
-        items = buildList {
-            addAll(listOf(
-            SettingItemData(
-                title = stringResource(R.string.app_name),
-                subtitle = "简洁的第三方网易云音乐客户端",
-                imageVector = MusicNote,
-                trailingContent = {
-                    val uri = android.net.Uri.parse("https://github.com/easyTIDollar/jussichords")
-                    Icon(
-                        imageVector = Icons.Outlined.OpenInNew,
-                        contentDescription = "打开项目主页",
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            uri
-                                        )
-                                    )
-                                }
-                            },
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            ),
-            SettingItemData(
-                title = if (updating) "正在检查" else "检查更新",
-                subtitle = "v${BuildConfig.VERSION_NAME}",
-                // 上次检查失败的原因直接挂在这一行：之前失败是完全静默的，
-                // 用户只会看到「没有更新提示」，不知道是被限流还是网络问题。
-                warning = updateLastError.takeIf { it.isNotBlank() },
-                imageVector = Github,
-                onClick = {
-                    if (!updating) {
-                        updating = true
-                        coroutineScope.launch {
-                            // 手动检查强制联网（force=true），无视 6 小时节流窗口。
-                            val outcome = UpdateCheckCoordinator.check(context, force = true)
-                            updating = false
-                            val info = outcome.updateInfo
-                            if (outcome.error != null) {
-                                Toast.makeText(
-                                    context,
-                                    "更新检查失败：${outcome.error}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else if (info == null) {
-                                Toast.makeText(context, "当前已是最新版本", Toast.LENGTH_SHORT).show()
-                            } else {
-                                pendingUpdateInfo = info
-                            }
-                        }
-                    }
-                },
-                trailingContent = {
-                    GearButton("更换更新源") {
-                        showGithubSourceDialog = true
-                    }
-                }
-            )
-            ))
-            add(
-                SettingItemData(
-                    title = "小组件诊断",
-                    imageVector = Script,
-                    onClick = { showWidgetDiagDialog = true },
-                )
-            )
-        }
-    )
-
-    val groups = listOf(accountGroup, downloadGroup, uiGroup, playbackGroup, advancedGroup, aboutGroup)
+    val groups = listOf(accountGroup, downloadGroup, uiGroup, playbackGroup, advancedGroup)
 
     // 搜索：按标题 / 副标题 / 分组名过滤，无结果的分组整组隐藏
     val query = searchQuery.trim().lowercase()
@@ -899,6 +734,27 @@ fun SettingsScreen(
 
             items(searchGroups) { group ->
                 SettingGroupCard(group)
+            }
+
+            // 页面底部：居中显示应用名与版本号。
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
             }
         }
     }
@@ -1061,10 +917,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showWidgetDiagDialog) {
-        WidgetDiagDialog(onDismiss = { showWidgetDiagDialog = false })
-    }
-
     if (showCookieDialog) {
         CookieEditDialog(
             currentCookie = accountCookie,
@@ -1080,55 +932,6 @@ fun SettingsScreen(
                 } else {
                     ncmCookie = json.encodeToString(normalized)
                 }
-            }
-        )
-    }
-
-    if (showGithubSourceDialog) {
-        GitHubDownloadSourceDialog(
-            currentSourceId = normalizedSourceId(githubDownloadSource),
-            onDismiss = { showGithubSourceDialog = false },
-            onSourceSelected = { githubDownloadSource = it }
-        )
-    }
-
-    pendingUpdateInfo?.let { updateInfo ->
-        UpdateDialog(
-            updateInfo = updateInfo,
-            isDownloading = downloadingUpdate,
-            downloadProgress = if (downloadingUpdate) updateDownloadProgress else null,
-            progressText = updateDownloadText,
-            selectedSourceId = normalizedSourceId(githubDownloadSource),
-            onSourceSelected = { githubDownloadSource = it },
-            onDismiss = {
-                pendingUpdateInfo = null
-                downloadingUpdate = false
-                updateDownloadProgress = 0f
-                updateDownloadText = null
-            },
-            onIgnoreVersion = {
-                ignoredUpdateVersion = updateInfo.versionName
-                pendingUpdateInfo = null
-                downloadingUpdate = false
-                updateDownloadProgress = 0f
-                updateDownloadText = null
-            },
-            onDownload = {
-                if (downloadingUpdate) return@UpdateDialog
-                downloadingUpdate = true
-                updateDownloadProgress = 0f
-                updateDownloadText = "准备开始下载更新"
-                UpdateDownloadService.start(
-                    context.applicationContext,
-                    updateInfo,
-                    normalizedSourceId(githubDownloadSource)
-                )
-            },
-            onCancelDownload = {
-                UpdateDownloadService.cancelDownload()
-                downloadingUpdate = false
-                updateDownloadProgress = 0f
-                updateDownloadText = "下载已取消"
             }
         )
     }
@@ -1405,54 +1208,6 @@ private val deepSettingIndex by lazy {
             DeepSettingEntry("换档重试", listOf("重试下载", "切换音质", "重新下载失败任务"))
         )
     )
-}
-
-@Composable
-private fun GitHubDownloadSourceDialog(
-    currentSourceId: String,
-    onDismiss: () -> Unit,
-    onSourceSelected: (String) -> Unit,
-) {
-    ScaledDialogContent {
-    ResponsiveAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("更换更新源") },
-        text = {
-            Column {
-                downloadSources.forEach { source ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSourceSelected(source.id) },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = source.id == currentSourceId,
-                            onClick = { onSourceSelected(source.id) }
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 8.dp)
-                        ) {
-                            Text(source.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = source.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.confirm))
-            }
-        }
-    )
-    }
 }
 
 /**

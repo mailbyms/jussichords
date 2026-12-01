@@ -79,7 +79,7 @@ fun PlayerControlButtons(
     onNext: () -> Unit,
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
-    playButtonSize: Dp = 72.dp,
+    playButtonSize: Dp = 56.dp,
     sideButtonSize: Dp = 48.dp,
     spacing: Dp = 20.dp,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(spacing),
@@ -150,7 +150,8 @@ fun PlayerControlButtons(
             Icon(
                 imageVector = if (isPlaying) PauseFill else Icons.Filled.PlayArrow,
                 contentDescription = null,
-                modifier = Modifier.size(playButtonSize * 0.5f)
+                // Retro FAB 的图标固定 24dp，不随容器缩放。
+                modifier = Modifier.size(24.dp)
             )
         }
         FilledTonalIconButton(

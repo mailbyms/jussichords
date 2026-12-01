@@ -478,7 +478,7 @@ fun PlayerLandscape(
                                 if (isPlaying) mediaController?.pause() else mediaController?.play()
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            playButtonSize = 60.dp,
+                            playButtonSize = 52.dp,
                             sideButtonSize = 44.dp,
                             spacing = 6.dp,
                             horizontalArrangement = Arrangement.Center,
