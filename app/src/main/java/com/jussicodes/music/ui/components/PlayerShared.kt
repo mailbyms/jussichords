@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -343,10 +342,8 @@ fun PlaybackModeButton(
 @Stable
 class PlayerCoverGestures internal constructor(
     private val scope: CoroutineScope,
-    private val haptics: HapticFeedback,
     private val swipeThresholdPx: Float,
     private val coverDragLimitPx: Float,
-    private val swipeEdgeHapticPx: Float,
     private val dismissThresholdPx: Float,
     private val coverDismissLimitPx: Float,
     private val dragDirectionSlopPx: Float,
@@ -361,8 +358,6 @@ class PlayerCoverGestures internal constructor(
     /** 纵向拖动位移（整体下拉）。 */
     var offsetY by mutableFloatStateOf(0f)
 
-    private var swipeThresholdHapticFired = false
-    private var swipeCancelHapticFired = false
     private var offsetXJob: Job? = null
     private var offsetYJob: Job? = null
 
@@ -395,46 +390,25 @@ class PlayerCoverGestures internal constructor(
         }
     }
 
-    /** 横向拖动手势：左右滑动切歌。 */
+    /** 横向拖动手势：左右滑动切歌（无震动反馈）。 */
     fun coverSwipeGestures(): Modifier = Modifier
         .pointerInput(Unit) {
             detectHorizontalDragGestures(
                 onDragStart = {
                     offsetXJob?.cancel()
-                    swipeThresholdHapticFired = false
-                    swipeCancelHapticFired = false
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 },
                 onHorizontalDrag = { change, dragAmount ->
                     change.consume()
                     offsetX = (offsetX + dragAmount).coerceIn(-coverDragLimitPx, coverDragLimitPx)
-                    if (abs(offsetX) >= swipeEdgeHapticPx && !swipeThresholdHapticFired) {
-                        swipeThresholdHapticFired = true
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
                 },
                 onDragEnd = {
-                    val switched = when {
-                        offsetX <= -swipeThresholdPx -> {
-                            onSwipeNext(); true
-                        }
-                        offsetX >= swipeThresholdPx -> {
-                            onSwipePrevious(); true
-                        }
-                        else -> false
-                    }
-                    if (switched) {
-                        swipeThresholdHapticFired = false
-                        swipeCancelHapticFired = false
-                    } else if (swipeThresholdHapticFired && !swipeCancelHapticFired) {
-                        swipeCancelHapticFired = true
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    when {
+                        offsetX <= -swipeThresholdPx -> onSwipeNext()
+                        offsetX >= swipeThresholdPx -> onSwipePrevious()
                     }
                     animateOffsetXTo(0f)
                 },
                 onDragCancel = {
-                    swipeThresholdHapticFired = false
-                    swipeCancelHapticFired = false
                     animateOffsetXTo(0f)
                 }
             )
@@ -519,16 +493,13 @@ fun rememberPlayerCoverGestures(
 ): PlayerCoverGestures {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
     val gestures = remember {
         val swipeThresholdPx = with(density) { 72.dp.toPx() }
         val dismissThresholdPx = with(density) { 96.dp.toPx() }
         PlayerCoverGestures(
             scope = scope,
-            haptics = haptics,
             swipeThresholdPx = swipeThresholdPx,
             coverDragLimitPx = swipeThresholdPx * 1.6f,
-            swipeEdgeHapticPx = swipeThresholdPx * 0.7f,
             dismissThresholdPx = dismissThresholdPx,
             coverDismissLimitPx = dismissThresholdPx * 1.1f,
             dragDirectionSlopPx = with(density) { 3.dp.toPx() },
