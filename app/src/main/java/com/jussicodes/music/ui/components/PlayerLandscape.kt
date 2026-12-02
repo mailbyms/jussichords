@@ -205,13 +205,6 @@ fun PlayerLandscape(
         }
     }
 
-    // 封面手势：横向拖动切歌，横屏下已移除下滑退出播放页手势
-    val coverGestures = rememberPlayerCoverGestures(
-        onSwipeNext = { mediaController?.seekToNextMediaItem() },
-        onSwipePrevious = { mediaController?.seekToPreviousMediaItem() },
-        onDismiss = {}
-    )
-
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
 // ── 顶部通栏：返回靠左，更多贴屏幕最右 ────────────
@@ -348,15 +341,28 @@ fun PlayerLandscape(
                                         mediaMetadata.artworkUri
                                     }
                                 }
-                                AsyncImage(
-                                    model = effectiveArtwork,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(coverSizeDp)
-                                        .then(coverGestures.coverGraphics())
-                                        .clip(SharedArtworkShape)
-                                        .then(coverGestures.coverSwipeGestures())
+                                val queueItems = remember(playerState?.timeline) {
+                                    val timeline = playerState?.timeline
+                                    if (timeline == null) {
+                                        emptyList()
+                                    } else {
+                                        (0 until timeline.windowCount).mapNotNull { index ->
+                                            runCatching {
+                                                timeline.getWindow(
+                                                    index,
+                                                    androidx.media3.common.Timeline.Window()
+                                                ).mediaItem
+                                            }.getOrNull()
+                                        }
+                                    }
+                                }
+                                RetroArtworkPager(
+                                    mediaItems = queueItems,
+                                    currentIndex = playerState?.mediaItemIndex ?: 0,
+                                    onPageSelected = { index -> mediaController?.seekTo(index, 0L) },
+                                    modifier = Modifier.size(coverSizeDp),
+                                    resolvedArtwork = effectiveArtwork,
+                                    onClick = {},
                                 )
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),

@@ -2,17 +2,23 @@ package com.jussicodes.music.ui.components
 
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,11 +34,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,8 +55,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player as Media3Player
 import com.jussicodes.music.animation.MotionSpring
+import com.jussicodes.music.animation.SharedArtworkShape
 import com.jussicodes.music.ui.icons.PauseFill
 import com.jussicodes.music.ui.icons.Repeat
 import com.jussicodes.music.ui.icons.RepeatOne
@@ -329,6 +341,98 @@ fun PlaybackModeButton(
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(size)
+        )
+    }
+}
+
+/**
+ * RetroMusicPlayer 风格的封面翻页：队列里每首歌一页，左右滑动翻页即切歌。
+ *
+ * 与旧的单张封面 + 拖拽不同，这里用 HorizontalPager 承载整个播放队列：
+ * - 相邻页露出一部分，做出 Retro 那种「封面横向排成一排」的视差翻页效果；
+ * - 手滑到某一页松手后 [onPageSelected] 通知播放器 seekTo 该 index；
+ * - 按钮 / 外部切歌时 [currentIndex] 变化，pager 反向 animateScrollToPage 同步过去；
+ * - 两个方向用 [isScrollInProgress] + 「目标 index 相等」双重防抖，避免互相拉扯抖动。
+ *
+ * 下拉收起与其他纵向手势由调用方放在 pager 外层，pager 只消费横向手势，互不冲突。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun RetroArtworkPager(
+    mediaItems: List<MediaItem>,
+    currentIndex: Int,
+    onPageSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 当前歌曲已解析好的封面（含离线兜底），只用于当前页，避免每页重复 IO。 */
+    resolvedArtwork: Any? = null,
+    /** 当前页封面的额外 modifier（如迷你播放器 → 全屏的共享元素过渡）。 */
+    currentPageModifier: Modifier = Modifier,
+    /** 当前歌曲封面解析：其他页按各自 MediaItem 的 artworkUri 兜底。 */
+    artworkFallback: @Composable (MediaItem) -> Any? = { it.mediaMetadata.artworkUri },
+    /** pager 左右 contentPadding，决定相邻页露出宽度；调用方需按此加宽容器以对齐当前页。 */
+    sidePadding: Dp = 20.dp,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit = {},
+) {
+    if (mediaItems.isEmpty()) return
+    val safeIndex = currentIndex.coerceIn(0, mediaItems.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeIndex) { mediaItems.size }
+    val scope = rememberCoroutineScope()
+    val latestPageSelected by rememberUpdatedState(onPageSelected)
+
+    // 外部（按钮/通知/队列）切歌 → pager 平滑翻到对应页。
+    // 用户正在拖动时不打断，等 settle 后 settledPage 监听会接手。
+    LaunchedEffect(safeIndex) {
+        if (!pagerState.isScrollInProgress && pagerState.currentPage != safeIndex) {
+            pagerState.animateScrollToPage(safeIndex)
+        }
+    }
+
+    // 用户滑动翻页 → 通知播放器切到该 index；回读 currentIndex 若与 settle 页一致则不重复 seek。
+    LaunchedEffect(pagerState.settledPage) {
+        val settled = pagerState.settledPage
+        if (settled != safeIndex) latestPageSelected(settled)
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier,
+        // 相邻页各露出一点，像 Retro 那样能看到左右封面的边缘。
+        contentPadding = PaddingValues(horizontal = sidePadding),
+        pageSpacing = 8.dp,
+    ) { page ->
+        val item = mediaItems[page]
+        // resolvedArtwork 属于「播放器当前曲目」(safeIndex)，不能跟着 pagerState.currentPage 走：
+        // 拖动过半时 currentPage 会提前切到目标页，若用它判断就会把旧歌封面贴到下一首页面上。
+        val isPlayingPage = page == safeIndex
+        val model = if (isPlayingPage && resolvedArtwork != null) {
+            resolvedArtwork
+        } else {
+            artworkFallback(item)
+        }
+        // 视差：离中心越远的页越小、越淡，避免露出的相邻页喧宾夺主。
+        val pageOffset = (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+        val distance = kotlin.math.abs(pageOffset).coerceIn(0f, 1f)
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isPlayingPage) currentPageModifier else Modifier)
+                .clip(SharedArtworkShape)
+                .graphicsLayer {
+                    val scale = 1f - distance * 0.08f
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - distance * 0.45f
+                }
+                .pointerInput(page) {
+                    detectTapGestures(
+                        onTap = { if (page == pagerState.currentPage) onClick() },
+                        onLongPress = { if (page == pagerState.currentPage) onLongPress() },
+                    )
+                }
         )
     }
 }

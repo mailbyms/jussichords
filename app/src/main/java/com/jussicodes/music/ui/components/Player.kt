@@ -340,13 +340,6 @@ fun Player(
     }
     val haptics = LocalHapticFeedback.current
 
-    // 封面手势（横向切歌 / 下拉收起）：与横屏播放页共用同一份实现。
-    val coverGestures = rememberPlayerCoverGestures(
-        onSwipeNext = { mediaController?.seekToNextMediaItem() },
-        onSwipePrevious = { mediaController?.seekToPreviousMediaItem() },
-        onDismiss = { onBackPressed() }
-    )
-
     LaunchedEffect(mediaId) {
         val encodedSong = playerState?.currentMediaItem?.mediaMetadata?.extras?.getString("song")
         if (encodedSong.isNullOrBlank()) return@LaunchedEffect
@@ -635,10 +628,15 @@ fun Player(
                 currentContentHeightDp().dp - PlayerCoverReservedHeight - 28.dp,
             ).coerceAtLeast(120.dp)
 
+            // 封面容器与 pager 的 sidePadding 保持一致（12dp），使当前页封面左右边缘
+            // 与下方进度条（同样 12dp 内边距）严格对齐；容器比封面宽 2×sidePadding，
+            // 多出部分只用于两侧相邻页预览。注意容器总宽不能超过屏幕宽，否则会被裁剪，
+            // 当前页反而变窄、左右多出空白。
+            val coverSidePadding = 12.dp
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .width(coverSide)
+                    .width(coverSide + coverSidePadding * 2)
                     .height(coverSide + 28.dp),
                 contentAlignment = Alignment.BottomCenter,
             ) {
@@ -646,68 +644,71 @@ fun Player(
                 info = audioFormatInfo,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
-            Box(
-                contentAlignment = Alignment.Center,
+            // Retro 风格封面：整个播放队列横向排开，左右滑动翻页即切歌。
+            // 只把已解析好的当前页封面（含离线兜底）交给 pager，其他页按各自
+            // MediaItem 的 artworkUri 显示，避免队列里每首都跑一次 getOfflineCover。
+            val queueItems = remember(playerState?.timeline) {
+                val timeline = playerState?.timeline
+                if (timeline == null) {
+                    emptyList()
+                } else {
+                    (0 until timeline.windowCount).mapNotNull { index ->
+                        runCatching {
+                            timeline.getWindow(index, androidx.media3.common.Timeline.Window()).mediaItem
+                        }.getOrNull()
+                    }
+                }
+            }
+            val context = LocalContext.current
+            val currentMediaIdLong = remember(currentSong?.id, mediaId) {
+                currentSong?.id ?: mediaId?.toLongOrNull()
+            }
+            val effectiveArtwork = remember(
+                currentMediaIdLong,
+                mediaMetadata.artworkUri,
+                resolvedArtwork,
+            ) {
+                resolvedArtwork ?: if (currentMediaIdLong != null) {
+                    com.jussicodes.music.data.offline.OfflineMusicMetadataManager.getOfflineCover(
+                        context,
+                        currentMediaIdLong,
+                        mediaMetadata.artworkUri?.toString()
+                    )
+                } else {
+                    mediaMetadata.artworkUri
+                }
+            }
+            RetroArtworkPager(
+                mediaItems = queueItems,
+                currentIndex = playerState?.mediaItemIndex ?: 0,
+                onPageSelected = { index -> mediaController?.seekTo(index, 0L) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .size(coverSide)
-                    .then(coverGestures.coverGraphics())
-                    .clip(SharedArtworkShape)
-                    .then(coverGestures.coverSwipeGestures())
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { onClick() },
-                            onLongPress = {
-                                scope.launch {
-                                    val albumCoverUrl = currentSong?.al
-                                        ?.takeIf { it.id > 0 }
-                                        ?.let { album ->
-                                            AlbumApi.albumDetail(album.id)
-                                                .getOrNull()
-                                                ?.album
-                                                ?.picUrl
-                                        }
-                                        ?.takeIf { it.isNotBlank() }
-                                    coverPreviewUrl = (
-                                        albumCoverUrl
-                                            ?: currentSong?.al?.picUrl
-                                            ?: mediaMetadata.artworkUri
-                                    ).toCoverImageUrl(CoverImageSize.LARGE)
-                                }
+                    .width(coverSide + coverSidePadding * 2)
+                    .height(coverSide),
+                sidePadding = coverSidePadding,
+                resolvedArtwork = effectiveArtwork,
+                currentPageModifier = imageModifier,
+                onClick = onClick,
+                onLongPress = {
+                    scope.launch {
+                        val albumCoverUrl = currentSong?.al
+                            ?.takeIf { it.id > 0 }
+                            ?.let { album ->
+                                AlbumApi.albumDetail(album.id)
+                                    .getOrNull()
+                                    ?.album
+                                    ?.picUrl
                             }
-                        )
+                            ?.takeIf { it.isNotBlank() }
+                        coverPreviewUrl = (
+                            albumCoverUrl
+                                ?: currentSong?.al?.picUrl
+                                ?: mediaMetadata.artworkUri
+                            ).toCoverImageUrl(CoverImageSize.LARGE)
                     }
-            ) {
-                val context = LocalContext.current
-                val currentMediaIdLong = remember(currentSong?.id, mediaId) {
-                    currentSong?.id ?: mediaId?.toLongOrNull()
-                }
-                val effectiveArtwork = remember(
-                    currentMediaIdLong,
-                    mediaMetadata.artworkUri,
-                    resolvedArtwork,
-                ) {
-                    // 外层（PlayerTransform）已解析过同一首歌的封面时直接复用，
-                    // 避免 getOfflineCover 的 MediaMetadataRetriever 重 IO 被执行两遍。
-                    resolvedArtwork ?: if (currentMediaIdLong != null) {
-                        com.jussicodes.music.data.offline.OfflineMusicMetadataManager.getOfflineCover(
-                            context,
-                            currentMediaIdLong,
-                            mediaMetadata.artworkUri?.toString()
-                        )
-                    } else {
-                        mediaMetadata.artworkUri
-                    }
-                }
-                AsyncImage(
-                    model = effectiveArtwork,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = imageModifier
-                        .clip(SharedArtworkShape)
-                        .fillMaxSize()
-                )
-            }
+                },
+            )
             }
 
             Column(
