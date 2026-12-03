@@ -713,7 +713,7 @@ fun PlayerCommentsPanel(
 }
 
 /**
- * 主评论条目：头像 + 昵称 + 归属地(省)·日期 + 内容 + 点赞(右上) + 「查看 N 条回复」
+ * 主评论条目：头像 + 昵称(同行右侧点赞) + 内容 + 归属地(省)·日期 + 「查看 N 条回复」
  * 折叠入口(点按才拉楼中楼) + 本人删除。头像保持方头(需求：不改圆头)。
  */
 @Composable
@@ -802,31 +802,23 @@ private fun CommentItem(
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            // 昵称（与头像上沿对齐：外层 Row 已 Top 对齐，此为 Column 首个子元素；点击跳主页）
-            Text(
-                text = comment.user.nickname,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelLarge,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable {
-                    if (comment.user.userId != 0L) onUserClick(comment.user.userId)
-                }
-            )
-            Spacer(Modifier.height(4.dp))
-            // 正文 + 点赞（移至正文右侧并列）
+            // 昵称 + 点赞同一行（点赞靠右）：正文可独占整行宽度
             Row(
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = comment.content,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp
-                    ),
-                    modifier = Modifier.weight(1f)
+                    text = comment.user.nickname,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            if (comment.user.userId != 0L) onUserClick(comment.user.userId)
+                        }
                 )
                 Spacer(Modifier.width(8.dp))
                 IconButton(
@@ -869,6 +861,16 @@ private fun CommentItem(
                     )
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            // 正文独占整行（点赞已移到昵称行）
+            Text(
+                text = comment.content,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(4.dp))
             // 操作行：时间·属地 + 回复(胶囊) + 本人删除（紧凑一行）
             val date = comment.timeStr
@@ -1049,7 +1051,7 @@ private fun CommentItem(
 }
 
 /**
- * 楼中楼条目：昵称 + 归属地·日期 + 内容 + 点赞 + 本人删除 + 回复。
+ * 楼中楼条目：昵称(同行右侧点赞) + 内容 + 归属地·日期 + 本人删除 + 回复。
  * 删除仅当楼层作者 == 当前 uid 才显示（避免误删别人）。
  */
 @Composable
@@ -1086,30 +1088,22 @@ private fun FloorReplyItem(
         )
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
-            // 昵称（与头像上沿对齐：外层 Row 已 Top 对齐，此为 Column 首个子元素；点击跳主页）
-            Text(
-                text = floor.user.nickname,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable {
-                    if (floor.user.userId != 0L) onUserClick(floor.user.userId)
-                }
-            )
-            Spacer(Modifier.height(4.dp))
-            // 正文 + 点赞（移至正文右侧并列）
+            // 昵称 + 点赞同一行（点赞靠右）：正文可独占整行宽度
             Row(
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = floor.content,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp
-                    ),
-                    modifier = Modifier.weight(1f)
+                    text = floor.user.nickname,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            if (floor.user.userId != 0L) onUserClick(floor.user.userId)
+                        }
                 )
                 Spacer(Modifier.width(8.dp))
                 IconButton(
@@ -1148,6 +1142,16 @@ private fun FloorReplyItem(
                     )
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            // 正文独占整行（点赞已移到昵称行）
+            Text(
+                text = floor.content,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(4.dp))
             val date = floor.timeStr
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
